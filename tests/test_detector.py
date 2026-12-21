@@ -101,20 +101,16 @@ def test_all_detections_is_list():
             os.remove(tmp)
 
 
-def test_mock_detection_structure():
-    """Test _mock_detection returns valid structure."""
-    from detector import _mock_detection
-    tmp = tempfile.mktemp(suffix=".jpg")
-    _make_test_image(tmp)
-    try:
-        result = _mock_detection(tmp)
-        assert result["damage_type"] == "Pothole"
-        assert result["num_detections"] >= 1
-        assert isinstance(result["all_detections"], list)
-        print("✅ test_mock_detection_structure passed")
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
+def test_missing_model_has_no_fake_detection(monkeypatch, tmp_path):
+    import detector
+    image = tmp_path / "valid.png"
+    _make_test_image(str(image))
+    monkeypatch.setattr(detector, "MODEL_PATH", str(tmp_path / "missing.pt"))
+    result = detector.detect(str(image))
+    assert result["error"]
+    assert result["source"] == "unavailable"
+    assert result["all_detections"] == []
+    assert result["num_detections"] == 0
 
 
 def test_error_result_structure():
@@ -138,6 +134,5 @@ if __name__ == "__main__":
     test_coverage_pct_range()
     test_annotated_image_created()
     test_all_detections_is_list()
-    test_mock_detection_structure()
     test_error_result_structure()
     print("\n✅ ALL DETECTOR TESTS PASSED")

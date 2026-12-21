@@ -12,7 +12,6 @@ models/best.pt
 models/last.pt
 models/*.pt
 models/*.pth
-yolov8s.pt
 
 # ─────────────────────────────────────────
 # RUNTIME OUTPUTS (auto-generated)
@@ -70,3 +69,10 @@ desktop.ini
 # ─────────────────────────────────────────
 *.log
 logs/
+# Explicitly approved custom checkpoint only (kept ignored until permission to publish)
+*.pt
+*.onnx
+*.db
+!.env.example
+.gradio/
+.pytest_cache/

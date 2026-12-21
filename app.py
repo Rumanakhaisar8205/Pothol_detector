@@ -8,7 +8,7 @@ import os
 import gradio as gr
 import pandas as pd
 from datetime import datetime
-from config import DEMO_IMAGES_DIR, REPORTS_DIR, BASE_DIR
+from config import DEMO_IMAGES_DIR, REPORTS_DIR, BASE_DIR, PUBLIC_DEMO
 
 
 # ── Demo image presets (GPS coords for Hubballi area) ──
@@ -109,6 +109,8 @@ def load_demo(demo_choice):
 
 def get_complaint_history():
     """Fetch complaints from DB and return as DataFrame."""
+    if PUBLIC_DEMO:
+        return pd.DataFrame()
     try:
         from database import get_complaints_for_display
         rows = get_complaints_for_display()
@@ -122,6 +124,8 @@ def get_complaint_history():
 
 def get_stats_html():
     """Return stats as HTML."""
+    if PUBLIC_DEMO:
+        return "<p>History disabled in public demo.</p>"
     try:
         from database import get_stats
         s = get_stats()
@@ -159,7 +163,7 @@ CSS = """
 footer { display: none !important; }
 """
 
-with gr.Blocks(title="🛣️ Pothole Detection System", css=CSS, theme=gr.themes.Soft()) as app:
+with gr.Blocks(delete_cache=(3600, 3600), title="🛣️ Pothole Detection System", css=CSS, theme=gr.themes.Soft()) as app:
 
     # ── Header ──
     gr.HTML("""
@@ -168,7 +172,7 @@ with gr.Blocks(title="🛣️ Pothole Detection System", css=CSS, theme=gr.theme
             🛣️ Smart City Pothole Detection System
         </h1>
         <p style='color:#666; margin:6px 0 0'>
-            AI-powered road damage detection & automated complaint generation
+            AI-powered road damage detection & draft complaint reports (not municipal submissions)
         </p>
     </div>
     """)
@@ -179,7 +183,7 @@ with gr.Blocks(title="🛣️ Pothole Detection System", css=CSS, theme=gr.theme
         # TAB 1: Submit Complaint
         # ════════════════════════════════════
         with gr.Tab("📤 Submit Complaint"):
-            gr.Markdown("Upload a road image and optionally provide GPS coordinates to generate a complaint report.")
+            gr.Markdown("Upload a road image and optionally provide GPS coordinates to generate a draft report. Not an official submission. Avoid private images or personal locations. Severity and coverage are approximate.")
 
             with gr.Row():
                 # Left column — inputs
@@ -192,13 +196,13 @@ with gr.Blocks(title="🛣️ Pothole Detection System", css=CSS, theme=gr.theme
                     with gr.Row():
                         lat_input = gr.Number(
                             label="📍 Latitude",
-                            value=15.3647,
+                            value=None,
                             precision=6,
                             info="e.g. 15.3647"
                         )
                         lon_input = gr.Number(
                             label="📍 Longitude",
-                            value=75.1240,
+                            value=None,
                             precision=6,
                             info="e.g. 75.1240"
                         )
@@ -232,14 +236,14 @@ with gr.Blocks(title="🛣️ Pothole Detection System", css=CSS, theme=gr.theme
                 fn=analyze_image,
                 inputs=[image_input, lat_input, lon_input],
                 outputs=[annot_image, report_text, pdf_output, severity_badge],
-                show_progress=True
+                show_progress="full"
             )
 
         # ════════════════════════════════════
         # TAB 2: Demo
         # ════════════════════════════════════
         with gr.Tab("🎬 Demo"):
-            gr.Markdown("Select a pre-loaded demo image to see the system in action.")
+            gr.Markdown("Select a pre-loaded demo image. Preset coordinates are illustrative and not verified photo locations.")
 
             with gr.Row():
                 demo_dropdown = gr.Dropdown(
@@ -299,7 +303,7 @@ with gr.Blocks(title="🛣️ Pothole Detection System", css=CSS, theme=gr.theme
         # ════════════════════════════════════
         # TAB 3: Complaint History
         # ════════════════════════════════════
-        with gr.Tab("📊 Complaint History"):
+        with gr.Tab("📊 Complaint History", visible=not PUBLIC_DEMO):
             with gr.Row():
                 refresh_btn = gr.Button("🔄 Refresh", variant="secondary")
 
@@ -332,13 +336,13 @@ This system enables citizens to report road damage by uploading a photo and opti
 1. **Detects** damage type using YOLOv8 (Pothole, Alligator Crack, Longitudinal Crack, Transverse Crack)
 2. **Assesses severity** (LOW / MEDIUM / HIGH) based on coverage area and damage class
 3. **Geocodes** the location using OpenStreetMap Nominatim API
-4. **Generates a description** using Claude Vision API
-5. **Produces a PDF** complaint report with unique complaint ID
-6. **Stores** the complaint in a SQLite database
+4. **Generates a description** using an offline description (optional VLM locally)
+5. **Produces a draft PDF** with unique complaint ID — not submitted to authorities
+6. **Stores** complaints in SQLite in local mode only; public demo history is disabled.
 
 ### Tech Stack
 - **Detection:** YOLOv8 (Ultralytics) trained on RDD2022 + Pothole dataset
-- **VLM:** Claude Vision API (Anthropic) with rule-based fallback
+- **VLM:** Offline rule-based descriptions by default
 - **Geocoding:** Nominatim / OpenStreetMap (free, no API key)
 - **UI:** Gradio
 - **PDF:** ReportLab
@@ -353,7 +357,7 @@ This system enables citizens to report road damage by uploading a photo and opti
 
     gr.HTML("""
     <div style='text-align:center; color:#aaa; font-size:12px; margin-top:10px; padding-bottom:10px'>
-        Smart City Municipal Corporation · Pothole Detection System v1.0 · GenAI Hackathon 2026
+        Portfolio demo · Pothole Detection System v1.0 · GenAI Hackathon 2026
     </div>
     """)
 
@@ -366,9 +370,10 @@ if __name__ == "__main__":
     print("=" * 60)
     print("🚀 Starting Pothole Detection System")
     print("=" * 60)
-    app.launch(
+    app.queue(default_concurrency_limit=1, max_size=8).launch(
         server_name="0.0.0.0",
-        server_port=7860,
-        share=True,       # Creates public URL — useful for Colab / judges
-        show_error=True,
+        server_port=int(os.environ.get("PORT", "7860")),
+        share=False,
+        show_error=False,
+        max_file_size="10mb",
     )

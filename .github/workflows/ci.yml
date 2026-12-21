@@ -1,0 +1,36 @@
+name: RoadSense CI
+on:
+  push:
+    branches: [main, deployment-ready]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject committed secrets and verify checkpoint
+        run: |
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -vE '(^|/)\.env\.example$'; then
+            echo "Remove committed .env files"; exit 1
+          fi
+          sha256sum -c models/SHA256SUMS
+      - name: Build CPU Docker image
+        run: docker build -t roadsense:ci .
+      - name: Dependency check, compile and real-model tests
+        run: |
+          docker run --rm --entrypoint python roadsense:ci -m pip check
+          docker run --rm --entrypoint python roadsense:ci -m compileall -q .
+          docker run --rm --entrypoint python roadsense:ci -m pytest -q tests
+      - name: Streamlit HTTP smoke
+        run: |
+          docker run -d --name roadsense -p 7860:7860 roadsense:ci
+          trap 'docker logs roadsense; docker rm -f roadsense' EXIT
+          for i in {1..40}; do
+            if curl --fail --silent http://localhost:7860/_stcore/health >/dev/null; then exit 0; fi
+            sleep 3
+          done
+          exit 1

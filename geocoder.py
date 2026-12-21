@@ -5,7 +5,7 @@ No API key needed. 100% free.
 """
 
 import time
-from config import GEOCODER_USER_AGENT, GEOCODER_TIMEOUT
+from config import GEOCODER_USER_AGENT, GEOCODER_TIMEOUT, ENABLE_GEOCODING
 
 
 def reverse_geocode(latitude: float, longitude: float) -> dict:
@@ -32,6 +32,9 @@ def reverse_geocode(latitude: float, longitude: float) -> dict:
 
     if not (-90 <= lat <= 90) or not (-180 <= lon <= 180):
         return _empty_location("GPS coordinates out of valid range")
+
+    if not ENABLE_GEOCODING:
+        return _fallback_location(lat, lon, "Online lookup disabled")
 
     # ── Nominatim reverse geocoding ──
     try:
