@@ -44,7 +44,7 @@ def create_pdf(report_dict: dict) -> str:
     BLACK        = colors.black
 
     severity_colors = {"HIGH": SEV_HIGH, "MEDIUM": SEV_MEDIUM, "LOW": SEV_LOW}
-    sev_color = severity_colors.get(report_dict.get("severity", "LOW"), SEV_LOW)
+    sev_color = severity_colors.get(report_dict.get("severity", "LOW"), MED_BLUE)
 
     # ── Document ──
     doc = SimpleDocTemplate(
@@ -110,7 +110,7 @@ def create_pdf(report_dict: dict) -> str:
     # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     sev = report_dict.get("severity", "LOW")
     pri = report_dict.get("priority", 3)
-    pri_label = {1: "URGENT", 2: "MODERATE", 3: "ROUTINE"}.get(pri, "ROUTINE")
+    pri_label = {0: "REVIEW", 1: "URGENT", 2: "MODERATE", 3: "ROUTINE"}.get(pri, "ROUTINE")
 
     sev_banner_data = [[
         Paragraph(f"SEVERITY: {sev}", ParagraphStyle("sb", fontSize=14,
@@ -158,8 +158,8 @@ def create_pdf(report_dict: dict) -> str:
     # Damage details column
     details = [
         ("Damage Type",   report_dict.get("damage_type", "Unknown")),
-        ("Confidence",    f"{report_dict.get('confidence', 0):.1f}%"),
-        ("Coverage",      f"{report_dict.get('damage_coverage_pct', 0):.1f}% of road surface"),
+        ("YOLO Confidence",    f"{report_dict.get('confidence', 0):.1f}%"),
+        ("Coverage",      f"{report_dict.get('damage_coverage_pct', 0):.1f}% of image (bounding-box estimate)"),
         ("Detections",    f"{report_dict.get('num_detections', 0)} instance(s)"),
         ("Timestamp",     report_dict.get("timestamp", "")),
     ]
@@ -229,7 +229,7 @@ def create_pdf(report_dict: dict) -> str:
     # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     # AI DESCRIPTION SECTION
     # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    story.append(section_header("🤖 AI DAMAGE ASSESSMENT"))
+    story.append(section_header("DAMAGE ASSESSMENT AND REVIEW"))
     story.append(Spacer(1, 0.2*cm))
     desc_box_data = [[Paragraph(report_dict.get("vlm_description", "No description available."), desc_style)]]
     desc_box = Table(desc_box_data, colWidths=[18*cm])

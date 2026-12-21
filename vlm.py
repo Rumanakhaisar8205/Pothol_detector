@@ -145,52 +145,13 @@ def _describe_with_groq(image_path: str, damage_type: str, severity: str,
 
 
 def _describe_rule_based(damage_type: str, severity: str, coverage_pct: float,
-                          num_detections: int = 1) -> str:
-    sev_word   = {"LOW": "minor", "MEDIUM": "moderate", "HIGH": "severe"}.get(severity, "notable")
-    sev_action = {
-        "LOW":    "monitoring and routine maintenance",
-        "MEDIUM": "scheduled repair within the next two weeks",
-        "HIGH":   "immediate emergency repair",
-    }.get(severity, "prompt repair")
-
-    multi_str = f"{num_detections} instances of " if num_detections > 1 else ""
-
-    templates = {
-        "Pothole": (
-            f"{multi_str.capitalize() or 'A'} {sev_word} pothole{'s have' if num_detections > 1 else ' has'} "
-            f"been identified on the road surface, affecting approximately {coverage_pct:.1f}% of the visible road area. "
-            f"{'These potholes pose' if num_detections > 1 else 'This pothole poses'} a direct hazard to vehicle "
-            f"tyres, suspensions, and passenger safety, particularly for two-wheelers. "
-            f"The municipal road maintenance authority must undertake {sev_action} immediately."
-        ),
-        "Alligator Crack": (
-            f"Extensive {sev_word} alligator (fatigue) cracking has been observed across "
-            f"{coverage_pct:.1f}% of the road surface, indicating advanced structural pavement failure. "
-            f"This web-like pattern of interconnected cracks allows water infiltration, accelerates "
-            f"subbase deterioration, and creates uneven surfaces dangerous for vehicles. "
-            f"Municipal action requires {sev_action}, likely including full resurfacing."
-        ),
-        "Longitudinal Crack": (
-            f"A {sev_word} longitudinal crack running parallel to the traffic direction "
-            f"covers {coverage_pct:.1f}% of the road surface. "
-            f"Such cracks widen under traffic load and thermal stress, allowing water penetration "
-            f"into the subbase layer and accelerating structural deterioration. "
-            f"Crack sealing with appropriate compound and {sev_action} is recommended."
-        ),
-        "Transverse Crack": (
-            f"A {sev_word} transverse crack perpendicular to the traffic direction has been detected "
-            f"across {coverage_pct:.1f}% of the road surface. "
-            f"These thermal or load-induced cracks progress rapidly under heavy traffic and monsoon conditions. "
-            f"Municipal road authority should undertake {sev_action} with crack sealing to prevent "
-            f"further structural damage."
-        ),
-    }
-
-    return templates.get(
-        damage_type,
-        f"Road damage classified as '{damage_type}' ({sev_word} severity) has been detected, "
-        f"covering {coverage_pct:.1f}% of the visible road surface with {num_detections} instance(s). "
-        f"Municipal inspection and {sev_action} is recommended."
+                         num_detections: int = 1) -> str:
+    return (
+        f"The model predicts {damage_type.lower()} in {num_detections} detected instance(s). "
+        f"Summed bounding-box area is approximately {coverage_pct:.1f}% of the image; "
+        "this is not a physical road-area measurement. "
+        f"The rule-based priority level is {severity}. A qualified reviewer should verify the "
+        "image and site conditions before deciding on any repair."
     )
 
 

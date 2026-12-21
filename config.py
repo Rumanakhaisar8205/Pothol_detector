@@ -92,7 +92,7 @@ def _load_env_file():
 
 _load_env_file()
 
-VLM_PROVIDER   = os.environ.get("VLM_PROVIDER", "gemini")
+VLM_PROVIDER   = os.environ.get("VLM_PROVIDER", "offline")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GROQ_API_KEY   = os.environ.get("GROQ_API_KEY", "").strip()
 
@@ -102,7 +102,7 @@ ENABLE_RULE_BASED_FALLBACK = True
 GEOCODER_USER_AGENT = "pothole_detector_hackathon_2026"
 GEOCODER_TIMEOUT    = 10
 
-PDF_ORG_NAME    = "Smart City Municipal Corporation"
+PDF_ORG_NAME    = "Road Damage Reporting — Demo (not an official submission)"
 PDF_SYSTEM_NAME = "Pothole Detection System v1.0"
 PDF_LOGO_PATH   = os.path.join(BASE_DIR, "assets", "logo.png")
 
@@ -111,3 +111,5 @@ if __name__ == "__main__":
     print(f"IOU_THRESHOLD:  {IOU_THRESHOLD}  (was 0.70)")
     print(f"Gemini key set: {'✅' if GEMINI_API_KEY else '❌'}")
     print(f"Groq key set:   {'✅' if GROQ_API_KEY else '❌'}")
+PUBLIC_DEMO = os.getenv("PUBLIC_DEMO", "0") == "1"
+ENABLE_GEOCODING = os.getenv("ENABLE_GEOCODING", "1") == "1"

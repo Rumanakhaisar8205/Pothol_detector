@@ -9,9 +9,9 @@ from datetime import datetime
 from config import DATABASE_PATH
 
 
-def init_db():
+def init_db(db_path=None):
     """Create database and complaints table if they don't exist."""
-    conn = sqlite3.connect(DATABASE_PATH)
+    conn = sqlite3.connect(db_path if db_path is not None else DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS complaints (
@@ -44,14 +44,14 @@ def init_db():
     conn.close()
 
 
-def save_complaint(report_dict: dict) -> bool:
+def save_complaint(report_dict: dict, db_path=None) -> bool:
     """
     Save a complaint report to the database.
     Returns True on success, False on failure.
     """
     try:
-        init_db()
-        conn = sqlite3.connect(DATABASE_PATH)
+        init_db(db_path)
+        conn = sqlite3.connect(db_path if db_path is not None else DATABASE_PATH)
         cursor = conn.cursor()
 
         cursor.execute("""
@@ -97,11 +97,11 @@ def save_complaint(report_dict: dict) -> bool:
         return False
 
 
-def get_all_complaints() -> list:
+def get_all_complaints(db_path=None) -> list:
     """Fetch all complaints, newest first."""
     try:
-        init_db()
-        conn = sqlite3.connect(DATABASE_PATH)
+        init_db(db_path)
+        conn = sqlite3.connect(db_path if db_path is not None else DATABASE_PATH)
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
         cursor.execute("SELECT * FROM complaints ORDER BY timestamp DESC")
@@ -113,11 +113,11 @@ def get_all_complaints() -> list:
         return []
 
 
-def get_complaint_by_id(complaint_id: str) -> dict:
+def get_complaint_by_id(complaint_id: str, db_path=None) -> dict:
     """Fetch a single complaint by ID."""
     try:
-        init_db()
-        conn = sqlite3.connect(DATABASE_PATH)
+        init_db(db_path)
+        conn = sqlite3.connect(db_path if db_path is not None else DATABASE_PATH)
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
         cursor.execute("SELECT * FROM complaints WHERE complaint_id = ?", (complaint_id,))
@@ -151,11 +151,11 @@ def get_complaints_for_display() -> list:
     return display
 
 
-def get_stats() -> dict:
+def get_stats(db_path=None) -> dict:
     """Return summary statistics for display."""
     try:
-        init_db()
-        conn = sqlite3.connect(DATABASE_PATH)
+        init_db(db_path)
+        conn = sqlite3.connect(db_path if db_path is not None else DATABASE_PATH)
         cursor = conn.cursor()
         cursor.execute("SELECT COUNT(*) FROM complaints")
         total = cursor.fetchone()[0]
@@ -169,6 +169,24 @@ def get_stats() -> dict:
         return {"total": total, "high": high, "medium": medium, "low": low}
     except Exception as e:
         return {"total": 0, "high": 0, "medium": 0, "low": 0}
+
+
+def location_counts(rows):
+    """Group by reported street/area/city, or approximate GPS when offline."""
+    from collections import Counter
+    counts = Counter()
+    for row in rows:
+        label = None
+        for field in ("road", "area", "city"):
+            value = str(row.get(field) or "").strip()
+            if value and not value.lower().startswith(("unknown", "not provided")):
+                label = value
+                break
+        if not label and row.get("latitude") is not None and row.get("longitude") is not None:
+            label = f"{float(row['latitude']):.3f}, {float(row['longitude']):.3f}"
+        if label:
+            counts[label] += 1
+    return dict(counts.most_common())
 
 
 # ──────────────────────────────────────────

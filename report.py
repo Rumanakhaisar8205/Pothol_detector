@@ -12,7 +12,7 @@ from config import PDF_ORG_NAME, PDF_SYSTEM_NAME
 def generate_complaint_id() -> str:
     """Generate a unique complaint ID like CMP-20260530-A3F2."""
     date_part = datetime.now().strftime("%Y%m%d")
-    unique_part = str(uuid.uuid4()).upper()[:4]
+    unique_part = uuid.uuid4().hex.upper()[:12]
     return f"CMP-{date_part}-{unique_part}"
 
 
@@ -77,6 +77,8 @@ def generate_report(
 
         # Damage info
         "damage_type":           damage_type,
+        "source":                detection_dict.get("source", "unknown"),
+        "inference_ms":          detection_dict.get("inference_ms", 0.0),
         "confidence":            round(confidence * 100, 1),   # as percentage
         "damage_coverage_pct":   round(coverage_pct, 2),
         "num_detections":        num_det,
@@ -109,7 +111,7 @@ def generate_report(
         "pdf_path":              pdf_path,
 
         # Status
-        "status":                "SUBMITTED",
+        "status":                "DRAFT — NOT SUBMITTED",
     }
 
     return report
@@ -166,11 +168,12 @@ def format_report_for_display(report: dict) -> str:
         "─" * 50,
         f"⚠️  DAMAGE TYPE:       {report['damage_type']}",
         f"📊 CONFIDENCE:        {report['confidence']}%",
+        f"Detection source: {report.get('source', 'unknown')} | Inference: {report.get('inference_ms', 0)} ms",
         f"📐 COVERAGE:          {report['damage_coverage_pct']}% of road surface",
         f"🔢 DETECTIONS:        {report['num_detections']} instance(s) found",
         "─" * 50,
         f"🚨 SEVERITY:          {report['severity']}",
-        f"🔺 PRIORITY:          {'URGENT' if report['priority']==1 else 'MODERATE' if report['priority']==2 else 'ROUTINE'}",
+        f"🔺 PRIORITY:          {'URGENT' if report['priority']==1 else 'MODERATE' if report['priority']==2 else 'ROUTINE' if report['priority']==3 else 'REVIEW'}",
         f"🔧 RECOMMENDED ACTION: {report['recommended_action']}",
         "─" * 50,
         f"📍 LOCATION:          {report['full_address']}",

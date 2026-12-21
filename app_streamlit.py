@@ -5,6 +5,13 @@ Run: streamlit run app_streamlit.py
 
 import os
 import sys
+import tempfile
+from html import escape
+os.environ.setdefault("PUBLIC_DEMO", "1")
+os.environ.setdefault("ENABLE_GEOCODING", "0")
+os.environ.setdefault("VLM_PROVIDER", "offline")
+from config import CLASS_NAMES
+PUBLIC_DEMO = os.getenv("PUBLIC_DEMO", "1") == "1"
 import streamlit as st
 import pandas as pd
 from datetime import datetime
@@ -187,7 +194,7 @@ DEMO_PRESETS = {
     "⚠️ Severe Damage — Old Hubli Road":       ("demo_05_severe.jpg",       15.3480, 75.1580),
 }
 
-SEV_COLORS = {"HIGH": "#dc3545", "MEDIUM": "#fd7e14", "LOW": "#28a745"}
+SEV_COLORS = {"HIGH": "#dc3545", "MEDIUM": "#fd7e14", "LOW": "#28a745", "REVIEW": "#58a6ff"}
 SEV_BG     = {"HIGH": "#dc354520", "MEDIUM": "#fd7e1420", "LOW": "#28a74520"}
 
 # ──────────────────────────────────────────
@@ -278,6 +285,7 @@ section[data-testid="stSidebar"] { background: #161b22 !important; border-right:
 thead th { background: #1a3a5c !important; color: #58a6ff !important; }
 
 /* ── Buttons ── */
+.stDownloadButton > button { background: #1a3a5c !important; color: #ffffff !important; }
 .stButton > button {
     background: linear-gradient(135deg, #1a3a5c, #2d6a9f) !important;
     color: white !important; border: none !important;
@@ -354,6 +362,14 @@ if "last_report" not in st.session_state:
     st.session_state.last_report = None
 
 
+# Public visitors get an isolated SQLite file per Streamlit session.
+# Normal local mode uses the project's original persistent database.
+if PUBLIC_DEMO and "complaint_db_dir" not in st.session_state:
+    st.session_state.complaint_db_dir = tempfile.TemporaryDirectory(prefix="roadsense-")
+db_path = (os.path.join(st.session_state.complaint_db_dir.name, "complaints.db")
+           if PUBLIC_DEMO else None)
+REVIEW_OPTIONS = ["Automatic (YOLO)", *CLASS_NAMES.values()]
+
 def T(key):
     """Translate key to current language."""
     lang = st.session_state.lang
@@ -411,7 +427,7 @@ with st.sidebar:
     # Stats sidebar widget
     try:
         from database import get_stats
-        s = get_stats()
+        s = get_stats(db_path)
         st.markdown(f"""
         <div style='background:#161b22; border:1px solid #30363d; border-radius:10px; padding:14px'>
             <div style='color:#8b949e; font-size:0.75em; text-transform:uppercase; letter-spacing:1px; margin-bottom:10px'>{T("total")}</div>
@@ -420,6 +436,7 @@ with st.sidebar:
                 <span style='background:#dc354525; color:#ff6b7a; padding:3px 10px; border-radius:12px; font-size:0.8em'>🔴 HIGH: {s['high']}</span>
                 <span style='background:#fd7e1425; color:#ffb347; padding:3px 10px; border-radius:12px; font-size:0.8em'>🟡 MED: {s['medium']}</span>
                 <span style='background:#28a74525; color:#51d88a; padding:3px 10px; border-radius:12px; font-size:0.8em'>🟢 LOW: {s['low']}</span>
+                <span style='color:#58a6ff'>REVIEW: {s["total"]-s["high"]-s["medium"]-s["low"]}</span>
             </div>
         </div>
         """, unsafe_allow_html=True)
@@ -430,6 +447,8 @@ with st.sidebar:
 # ──────────────────────────────────────────
 # HERO HEADER
 # ──────────────────────────────────────────
+st.info("Portfolio demo: reports are drafts, not submitted to any authority. Severity and bounding-box coverage are estimates. Avoid private images or precise personal locations.")
+st.caption("Public demo: history is private to this browser session and resets when the session ends." if PUBLIC_DEMO else "Local mode: history is stored in the original SQLite database.")
 st.markdown(f"""
 <div class='hero-header'>
     <div class='hero-title'>🛣️ {T("title")}</div>
@@ -442,15 +461,21 @@ st.markdown(f"""
 # DISPLAY RESULTS FUNCTION  (defined here — before all pages use it)
 # ══════════════════════════════════════════════════════════════
 def _display_results(report, _col=None):
+    if report.get("error"):
+        st.warning(report["error"])
+        return
+    st.caption(f"Source: {report.get('source', 'unknown')} | Inference: {report.get('inference_ms', 0)} ms · Draft only")
+    if report.get("reviewed_type"):
+        st.info(f"Reviewed type: {report['reviewed_type']} · Raw YOLO prediction: {report['model_damage_type']}. The boxes and confidence remain the original model output.")
     sev   = report.get("severity", "LOW")
     color = SEV_COLORS.get(sev, "#58a6ff")
-    pri   = {1: T("urgent"), 2: T("moderate"), 3: T("routine")}.get(report.get("priority", 3), "ROUTINE")
+    pri   = {0: "Needs inspection", 1: T("urgent"), 2: T("moderate"), 3: T("routine")}.get(report.get("priority", 3), "ROUTINE")
 
     # Severity banner
     st.markdown(f"""
     <div style='background:{SEV_BG.get(sev,"#58a6ff20")}; border:2px solid {color};
          border-radius:12px; padding:16px; text-align:center; margin-bottom:16px'>
-        <div style='font-family:Rajdhani; font-size:2em; font-weight:700; color:{color}'>{T(f"severity_{sev.lower()}")}</div>
+        <div style='font-family:Rajdhani; font-size:2em; font-weight:700; color:{color}'>{T(f"severity_{sev.lower()}") if sev != "REVIEW" else "NEEDS REVIEW"}</div>
         <div style='color:#8b949e; margin-top:4px'>Priority: <b style="color:{color}">{pri}</b></div>
         <div style='color:#30363d; font-size:0.82em; margin-top:6px'>🆔 {report.get("complaint_id","")}</div>
     </div>
@@ -461,7 +486,7 @@ def _display_results(report, _col=None):
     orig  = report.get("original_image_path", "")
     img_to_show = annot if annot and os.path.exists(annot) else orig
     if img_to_show and os.path.exists(img_to_show):
-        st.image(img_to_show, caption="🎯 Detected Damage", use_container_width=True)
+        st.image(img_to_show, caption="YOLO output (not verified damage)", use_container_width=True)
 
     # Detection metrics grid
     st.markdown(f"""
@@ -471,7 +496,7 @@ def _display_results(report, _col=None):
             <div class='result-value' style='color:{color}'>{report.get("damage_type","—")}</div>
         </div>
         <div class='result-item'>
-            <div class='result-label'>{T("confidence")}</div>
+            <div class='result-label'>YOLO {T("confidence")}</div>
             <div class='result-value'>{report.get("confidence",0):.1f}%</div>
         </div>
         <div class='result-item'>
@@ -484,7 +509,7 @@ def _display_results(report, _col=None):
         </div>
         <div class='result-item'>
             <div class='result-label'>{T("location")}</div>
-            <div class='result-value' style='font-size:0.9em'>{report.get("city","—")}, {report.get("area","—")}</div>
+            <div class='result-value' style='font-size:0.9em'>{escape(str(report.get("city","—")))}, {escape(str(report.get("area","—")))}</div>
         </div>
         <div class='result-item'>
             <div class='result-label'>{T("gps")}</div>
@@ -506,7 +531,7 @@ def _display_results(report, _col=None):
         st.markdown(f"""
         <div style='margin-top:12px'>
             <div class='result-label' style='margin-bottom:6px'>🤖 {T("description")}</div>
-            <div class='desc-box'>{report["vlm_description"]}</div>
+            <div class='desc-box'>{escape(str(report["vlm_description"]))}</div>
         </div>
         """, unsafe_allow_html=True)
 
@@ -557,17 +582,19 @@ if st.session_state.page == "submit":
         )
 
         if uploaded_file:
-            st.image(uploaded_file, use_container_width=True, caption="Uploaded image")
+            st.caption("Image received. Analysis validates the file.")
 
         st.markdown("---")
         st.markdown(f"<div style='color:#8b949e; font-size:0.85em; margin-bottom:8px'>📍 GPS Coordinates (optional)</div>", unsafe_allow_html=True)
 
         col_lat, col_lon = st.columns(2)
         with col_lat:
-            lat = st.number_input(T("lat_label"), value=15.3647, format="%.6f", step=0.0001)
+            lat = st.number_input(T("lat_label"), value=None, format="%.6f", step=0.0001)
         with col_lon:
-            lon = st.number_input(T("lon_label"), value=75.1240, format="%.6f", step=0.0001)
+            lon = st.number_input(T("lon_label"), value=None, format="%.6f", step=0.0001)
 
+        reviewed = st.selectbox("Damage type (optional human review)", REVIEW_OPTIONS, key="submit_review")
+        st.caption("Use Automatic for the raw model, or choose a type if you have inspected the road photo.")
         analyze_clicked = st.button(T("analyze_btn"), use_container_width=True, type="primary")
 
     with col_right:
@@ -602,14 +629,14 @@ if st.session_state.page == "submit":
 
                 try:
                     from run_pipeline import run_pipeline
-                    report = run_pipeline(tmp_path, lat, lon)
+                    report = run_pipeline(tmp_path, lat, lon, db_path=db_path, reviewed_type=None if reviewed == REVIEW_OPTIONS[0] else reviewed)
                     progress_placeholder.empty()
 
                     if "error" in report and not report.get("complaint_id"):
                         st.error(f"❌ {report['error']}")
                     else:
                         st.session_state.last_report = report
-                        _display_results(report, col_right)
+                        st.rerun()
 
                 except Exception as e:
                     progress_placeholder.empty()
@@ -638,8 +665,9 @@ if st.session_state.page == "submit":
 if st.session_state.page == "demo":
     st.markdown(f"<div class='card card-accent-blue'><b style='color:#58a6ff'>{T('nav_demo')}</b> — Select a pre-loaded scene to see the AI in action</div>", unsafe_allow_html=True)
 
-    demo_choice = st.selectbox(T("demo_select"), list(DEMO_PRESETS.keys()))
+    demo_choice = st.selectbox(T("demo_select"), list(DEMO_PRESETS.keys()), key="demo_choice")
     filename, demo_lat, demo_lon = DEMO_PRESETS[demo_choice]
+    demo_review = st.selectbox("Damage type (optional human review)", REVIEW_OPTIONS, key="demo_review")
 
     from config import DEMO_IMAGES_DIR
     demo_path = os.path.join(DEMO_IMAGES_DIR, filename)
@@ -661,13 +689,15 @@ if st.session_state.page == "demo":
     with col_d1:
         if os.path.exists(demo_path):
             st.image(demo_path, caption=demo_choice, use_container_width=True)
-        st.markdown(f"**GPS:** {demo_lat:.4f}°N, {demo_lon:.4f}°E")
+        st.markdown(f"**Illustrative GPS (not verified photo location):** {demo_lat:.4f}°N, {demo_lon:.4f}°E")
 
-        if st.button(T("demo_run"), use_container_width=True):
+        if st.button(T("demo_run"), key="run_demo", use_container_width=True):
             with st.spinner(T("analyzing")):
                 try:
                     from run_pipeline import run_pipeline
-                    demo_report = run_pipeline(demo_path, demo_lat, demo_lon)
+                    demo_report = run_pipeline(demo_path, demo_lat, demo_lon, db_path=db_path,
+                                               reviewed_type=None if demo_review == REVIEW_OPTIONS[0] else demo_review,
+                                               demo_location=demo_choice.split(" — ", 1)[1])
                     st.session_state[f"demo_result_{demo_choice}"] = demo_report
                     st.rerun()
                 except Exception as e:
@@ -699,8 +729,8 @@ if st.session_state.page == "history":
 
     try:
         from database import get_all_complaints, get_stats
-        stats = get_stats()
-        rows  = get_all_complaints()
+        stats = get_stats(db_path)
+        rows  = get_all_complaints(db_path)
 
         # Stats metrics
         st.markdown(f"""
@@ -746,10 +776,19 @@ if st.session_state.page == "history":
                 dmg_counts.columns = ["Type", "Count"]
                 st.bar_chart(dmg_counts.set_index("Type")["Count"])
 
+            st.subheader("Complaints by reported location")
+            from database import location_counts
+            counts = location_counts(rows)
+            if counts:
+                st.bar_chart(pd.DataFrame(list(counts.items()), columns=["Location", "Complaints"]).set_index("Location"))
+            else:
+                st.caption("No location supplied yet. Add GPS coordinates to your complaint.")
+            st.caption("Demo locations are illustrative, not verified incident locations.")
+
             # Filter
             sev_filter = st.selectbox(
                 T("filter_sev"),
-                [T("filter_all"), "HIGH", "MEDIUM", "LOW"],
+                [T("filter_all"), "HIGH", "MEDIUM", "LOW", "REVIEW"],
             )
 
             # Build display dataframe
@@ -757,11 +796,12 @@ if st.session_state.page == "history":
             for r in rows:
                 if sev_filter != T("filter_all") and r.get("severity") != sev_filter:
                     continue
-                pri_label = {1: "🔴 URGENT", 2: "🟡 MODERATE", 3: "🟢 ROUTINE"}.get(r.get("priority"), "")
+                pri_label = {0: "Needs inspection", 1: "🔴 URGENT", 2: "🟡 MODERATE", 3: "🟢 ROUTINE"}.get(r.get("priority"), "")
                 display_rows.append({
                     T("complaint_id"):  r.get("complaint_id", ""),
                     "Timestamp":        r.get("timestamp", ""),
                     T("damage_type"):   r.get("damage_type", ""),
+                    "Classification": "Human-reviewed" if str(r.get("vlm_description", "")).startswith("User-reviewed report type:") else "Model / original",
                     T("severity"):      r.get("severity", ""),
                     T("priority"):      pri_label,
                     T("coverage"):      f"{r.get('damage_coverage_pct', 0):.1f}%",
@@ -776,6 +816,13 @@ if st.session_state.page == "history":
                     use_container_width=True,
                     hide_index=True,
                 )
+                available = {r["complaint_id"]: r["pdf_path"] for r in rows
+                             if r.get("pdf_path") and os.path.isfile(r["pdf_path"])}
+                if available:
+                    selected = st.selectbox("Saved PDF report", list(available), key="history_pdf")
+                    with open(available[selected], "rb") as pdf:
+                        st.download_button("Download saved complaint PDF", pdf.read(),
+                                           file_name=f"{selected}.pdf", mime="application/pdf")
             else:
                 st.info(T("no_history"))
         else:
@@ -793,13 +840,13 @@ if st.session_state.page == "map":
 
     try:
         from database import get_all_complaints
-        rows = get_all_complaints()
+        rows = get_all_complaints(db_path)
 
         map_data = []
         for r in rows:
             lat_v = r.get("latitude")
             lon_v = r.get("longitude")
-            if lat_v and lon_v:
+            if lat_v is not None and lon_v is not None:
                 try:
                     map_data.append({
                         "lat": float(lat_v),
@@ -813,7 +860,9 @@ if st.session_state.page == "map":
 
         if map_data:
             df_map = pd.DataFrame(map_data)
-            st.map(df_map[["lat", "lon"]], zoom=11, use_container_width=True)
+            df_map["color"] = df_map["severity"].map(SEV_COLORS).fillna("#58a6ff")
+            st.map(df_map, latitude="lat", longitude="lon", color="color", zoom=11, use_container_width=True)
+            st.caption("Demo map points are illustrative. Uploaded complaint coordinates are user supplied.")
 
             # Legend
             st.markdown("""
@@ -823,6 +872,7 @@ if st.session_state.page == "map":
                     <span style='color:#ff6b7a'>🔴 HIGH severity</span>
                     <span style='color:#ffb347'>🟡 MEDIUM severity</span>
                     <span style='color:#51d88a'>🟢 LOW severity</span>
+                    <span style='color:#58a6ff'>🔵 Needs review</span>
                 </div>
             </div>
             """, unsafe_allow_html=True)
@@ -830,7 +880,7 @@ if st.session_state.page == "map":
             # Table below map
             st.markdown("---")
             st.dataframe(
-                df_map.rename(columns={"lat": "Latitude", "lon": "Longitude",
+                df_map.drop(columns=["color"]).rename(columns={"lat": "Latitude", "lon": "Longitude",
                                         "damage": "Damage Type", "severity": "Severity", "id": "ID"}),
                 use_container_width=True,
                 hide_index=True,
@@ -857,8 +907,8 @@ if st.session_state.page == "about":
         <div class='card card-accent-blue'>
             <div style='font-family:Rajdhani; font-size:1.3em; font-weight:700; color:#58a6ff; margin-bottom:12px'>{T("about_tech")}</div>
             <table style='width:100%; border-collapse:collapse; color:#e6edf3'>
-                <tr><td style='padding:8px; color:#8b949e'>Detection</td><td style='padding:8px'>YOLOv8 + Gemini Vision API</td></tr>
-                <tr style='background:#0d1117'><td style='padding:8px; color:#8b949e'>VLM</td><td style='padding:8px'>Google Gemini 1.5 Flash + Groq LLaMA3</td></tr>
+                <tr><td style='padding:8px; color:#8b949e'>Detection</td><td style='padding:8px'>Custom YOLOv8 only</td></tr>
+                <tr style='background:#0d1117'><td style='padding:8px; color:#8b949e'>VLM</td><td style='padding:8px'>Offline descriptions by default</td></tr>
                 <tr><td style='padding:8px; color:#8b949e'>Geocoding</td><td style='padding:8px'>OpenStreetMap Nominatim (free)</td></tr>
                 <tr style='background:#0d1117'><td style='padding:8px; color:#8b949e'>UI</td><td style='padding:8px'>Streamlit (upgraded from Gradio)</td></tr>
                 <tr><td style='padding:8px; color:#8b949e'>PDF</td><td style='padding:8px'>ReportLab</td></tr>
@@ -873,10 +923,10 @@ if st.session_state.page == "about":
             <div style='font-family:Rajdhani; font-size:1.3em; font-weight:700; color:#58a6ff; margin-bottom:12px'>📊 Pipeline</div>
             <div style='color:#8b949e; font-size:0.9em; line-height:2'>
                 📸 Image Upload<br>
-                ↓ 🔍 YOLOv8 / Gemini Vision Detection<br>
+                ↓ 🔍 Custom YOLOv8 Detection<br>
                 ↓ ⚖️ Severity Assessment (coverage + class boost)<br>
                 ↓ 📍 Reverse Geocoding (OpenStreetMap)<br>
-                ↓ 🤖 AI Description (Gemini 1.5 Flash / Groq LLaMA3)<br>
+                ↓ 🤖 Offline description<br>
                 ↓ 📄 PDF Report (ReportLab)<br>
                 ↓ 💾 SQLite Database<br>
                 ↓ ✅ Complaint ID Generated
@@ -911,12 +961,12 @@ if st.session_state.page == "about":
         <div class='card' style='margin-top:16px'>
             <div style='font-family:Rajdhani; font-size:1.1em; font-weight:700; color:#58a6ff; margin-bottom:10px'>🏆 PS-SC1 Deliverables</div>
             <div style='color:#8b949e; font-size:0.85em; line-height:2'>
-                ✅ Image classification with VLM<br>
+                ✅ Custom YOLOv8 object detection<br>
                 ✅ Auto-generated structured complaint<br>
                 ✅ GPS tag input support<br>
                 ✅ 5 demo road images<br>
                 ✅ PDF report download<br>
-                ✅ SQLite complaint database<br>
+                ✅ SQLite complaint history (persistent locally, session-private online)<br>
                 ✅ Multilingual UI (EN/KN/HI)<br>
                 ✅ Interactive damage map<br>
                 ✅ Severity charts & analytics
